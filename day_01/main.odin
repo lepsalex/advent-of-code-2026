@@ -1,4 +1,4 @@
-package main
+package day_01
 
 import "../utils"
 import "core:fmt"
@@ -7,14 +7,14 @@ import "core:strconv"
 import "core:strings"
 
 main :: proc() {
+    defer free_all(context.temp_allocator)
+
     file_s, err := utils.read_file("day_01/data/input.txt")
-    if (err != nil) {
+    if err != nil {
         return
     }
-    defer delete(file_s)
 
     freq_map := make(map[int]int)
-    defer delete(freq_map)
 
     it := file_s
     for line in strings.split_lines_iterator(&it) {
@@ -31,7 +31,6 @@ main :: proc() {
     if alloc_err != nil {
         return
     }
-    defer delete(entries)
 
     // sort desc
     slice.sort_by(entries, proc(a, b: slice.Map_Entry(int, int)) -> bool {
