@@ -12,6 +12,8 @@ X_Coord_Pair :: struct {
     distance: int,
 }
 
+Vec2 :: [2]int
+
 main :: proc() {
     file_s, err := utils.read_file("day_03/data/input.txt")
     if err != nil {
@@ -19,9 +21,57 @@ main :: proc() {
     }
     defer delete(file_s)
 
-    result := count_squares(file_s)
+    part_one_result := count_squares(file_s)
+    fmt.println(part_one_result)
 
-    fmt.println(result)
+    part_two_result := count_squares_part_two(file_s)
+    fmt.println(part_two_result)
+}
+
+count_squares_part_two :: proc(input: string) -> int {
+    context.allocator = context.temp_allocator
+    defer free_all(context.temp_allocator)
+
+    count := 0
+
+    coords := extract_coords(input)
+
+    for coord_left in coords {
+        for coord_right in coords {
+            if coord_left == coord_right {
+                continue
+            }
+
+            edge := coord_right - coord_left
+            perp := Vec2{ -edge.y, edge.x }
+
+            if (coord_left + perp) in coords && (coord_right + perp) in coords {
+                count += 1
+            }
+        }
+    }
+
+    return count / 4
+}
+
+extract_coords :: proc(input: string) -> map[Vec2]struct{
+} {
+    coords := make(map[Vec2]struct{
+    })
+
+    for line, y in strings.split_lines(input) {
+        line_trimmed := strings.trim_space(line)
+
+        for char, x in line_trimmed {
+            if char != '#' {
+                continue
+            }
+
+            coords[{ x, y }] = { }
+        }
+    }
+
+    return coords
 }
 
 count_squares :: proc(input: string) -> int {
@@ -226,4 +276,124 @@ thirty_square :: proc(t: ^testing.T) {
 
     result := count_squares(input)
     testing.expect_value(t, result, 30)
+}
+
+@(test)
+part_two_one_square_1 :: proc(t: ^testing.T) {
+    input := `
+    #...#
+    .....
+    .....
+    .....
+    #...#
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 1)
+}
+
+@(test)
+part_two_one_square_2 :: proc(t: ^testing.T) {
+    input := `
+    .#...
+    ....#
+    .....
+    #....
+    ...#.
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 1)
+}
+
+@(test)
+part_two_one_square_3 :: proc(t: ^testing.T) {
+    input := `
+    ..#..
+    .....
+    #...#
+    .....
+    ..#..
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 1)
+}
+
+@(test)
+part_two_one_square_4 :: proc(t: ^testing.T) {
+    input := `
+    ....#..
+    .......
+    #......
+    .......
+    ......#
+    .......
+    ..#....
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 1)
+}
+
+@(test)
+part_two_six_square_1 :: proc(t: ^testing.T) {
+    input := `
+    #..#..#
+    .......
+    .......
+    #..#..#
+    .......
+    .......
+    #..#..#
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 6)
+}
+
+@(test)
+part_two_six_square_2 :: proc(t: ^testing.T) {
+    input := `
+    ..#....
+    ....#..
+    .#....#
+    ...#...
+    #....#.
+    ..#....
+    ....#..
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 6)
+}
+
+@(test)
+part_two_five_square :: proc(t: ^testing.T) {
+    input := `
+    #.###
+    .##.#
+    ##.##
+    .#.#.
+    .##.#
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 5)
+}
+
+@(test)
+part_two_196_square :: proc(t: ^testing.T) {
+    input := `
+    #######
+    #######
+    #######
+    #######
+    #######
+    #######
+    #######
+    `
+
+    result := count_squares_part_two(input)
+    testing.expect_value(t, result, 196)
 }
