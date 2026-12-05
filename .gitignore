@@ -327,3 +327,5 @@ __pycache__/
 
 # Advent of Code rules
 data
+debug_build*
+day_*/day_*

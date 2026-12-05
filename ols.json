@@ -1,0 +1,4 @@
+{
+  "checker_args": "-vet -strict-style",
+  "$schema": "https://raw.githubusercontent.com/DanielGavin/ols/master/misc/ols.schema.json"
+}
