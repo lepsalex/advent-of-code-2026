@@ -1,11 +1,11 @@
-package day_template
+package day_00
 
 import "../utils"
-import fmt "core:fmt"
+import "core:fmt"
 import "core:testing"
 
 main :: proc() {
-	file_s, err := utils.read_file("day_01/data/input.txt")
+	file_s, err := utils.read_file("day_00/data/input.txt")
 	if err != nil {
 		return
 	}
