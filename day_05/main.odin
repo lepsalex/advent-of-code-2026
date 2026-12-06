@@ -5,20 +5,34 @@ import "core:fmt"
 import "core:strings"
 import "core:testing"
 
-Command :: struct {
-	num:        rune,
-	num_target: rune,
-	type:       Command_Type,
+Cmd_Append :: struct {
+	digit: int,
 }
 
-Command_Type :: enum {
-	UNKNOWN,
-	APPEND,
-	MULT,
-	DIV,
-	REPLACE,
-	OCT,
-	BKSP,
+Cmd_Mult :: struct {
+	factor: int,
+}
+
+Cmd_Div :: struct {
+	divisor: int,
+}
+
+Cmd_Replace :: struct {
+	from: int,
+	to:   int,
+}
+
+Cmd_Oct :: struct {}
+
+Cmd_Bksp :: struct {}
+
+Command :: union #no_nil {
+	Cmd_Append,
+	Cmd_Bksp,
+	Cmd_Div,
+	Cmd_Mult,
+	Cmd_Oct,
+	Cmd_Replace,
 }
 
 main :: proc() {
@@ -39,12 +53,7 @@ press_buttons_part_two :: proc(file_s: string) -> int {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
 
-	command_strings, err := strings.fields(strings.trim_space(file_s))
-	if err != nil {
-		fmt.println(err)
-	}
-
-	commands := parse_commands(command_strings)
+	commands := parse_commands(file_s)
 
 	visited: [10000]bool
 	visited[0] = true
@@ -80,16 +89,10 @@ press_buttons :: proc(file_s: string, max_presses: int) -> int {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
 
-	command_strings, err := strings.fields(strings.trim_space(file_s))
-	if err != nil {
-		fmt.println(err)
-	}
-
-	commands := parse_commands(command_strings)
+	commands := parse_commands(file_s)
 
 	seen := make(map[int]struct{})
-	current: [dynamic]Command
-	explore(commands, max_presses, &current, &seen)
+	explore(commands, 0, max_presses, &seen)
 
 	total := 0
 	for val in seen {
@@ -99,52 +102,34 @@ press_buttons :: proc(file_s: string, max_presses: int) -> int {
 	return total
 }
 
-explore :: proc(
-	commands: []Command,
-	max_presses: int,
-	current: ^[dynamic]Command,
-	seen: ^map[int]struct{},
-) {
-	screen := apply_combo(current[:])
+explore :: proc(commands: []Command, screen: int, presses_left: int, seen: ^map[int]struct{}) {
 	seen[screen] = {}
 
-	if len(current) == max_presses {
+	if presses_left == 0 {
 		return
 	}
 
 	for cmd in commands {
-		append(current, cmd)
-		explore(commands, max_presses, current, seen)
-		pop(current)
+		next_screen := apply_command(screen, cmd)
+		explore(commands, next_screen, presses_left - 1, seen)
 	}
-}
-
-apply_combo :: proc(combo: []Command) -> int {
-	screen := 0
-	for cmd in combo {
-		screen = apply_command(screen, cmd)
-	}
-
-	return screen
 }
 
 apply_command :: proc(screen: int, cmd: Command) -> int {
 	screen_out := screen
 
-	switch cmd.type {
-	case .UNKNOWN:
-	case .APPEND:
-		screen_out = screen_out * 10 + int(cmd.num - '0')
-	case .MULT:
-		screen_out *= int(cmd.num - '0')
-	case .DIV:
-		divisor := int(cmd.num - '0')
-		if divisor != 0 {
-			screen_out /= divisor
+	switch c in cmd {
+	case Cmd_Append:
+		screen_out = screen_out * 10 + c.digit
+	case Cmd_Mult:
+		screen_out *= c.factor
+	case Cmd_Div:
+		if c.divisor != 0 {
+			screen_out /= c.divisor
 		}
-	case .REPLACE:
-		from := int(cmd.num - '0')
-		to := int(cmd.num_target - '0')
+	case Cmd_Replace:
+		from := c.from
+		to := c.to
 		if screen_out == 0 {
 			if from == 0 {
 				screen_out = to
@@ -162,7 +147,7 @@ apply_command :: proc(screen: int, cmd: Command) -> int {
 			}
 			screen_out = out
 		}
-	case .OCT:
+	case Cmd_Oct:
 		out := 0
 		place := 1
 		for tmp := screen_out; tmp > 0; tmp /= 8 {
@@ -170,43 +155,47 @@ apply_command :: proc(screen: int, cmd: Command) -> int {
 			place *= 10
 		}
 		screen_out = out
-	case .BKSP:
+	case Cmd_Bksp:
 		screen_out /= 10
 	}
 
 	return screen_out
 }
 
-parse_commands :: proc(command_strings: []string) -> []Command {
+parse_commands :: proc(file_s: string) -> []Command {
+	command_strings, err := strings.fields(strings.trim_space(file_s))
+	if err != nil {
+		fmt.println(err)
+		return nil
+	}
+
 	commands := make([]Command, len(command_strings))
 
 	for cmd_s, idx in command_strings {
-		type: Command_Type
-		num: rune
-		num_target: rune
-
 		raw := cmd_s[1:len(cmd_s) - 1]
 
 		if raw == "oct" {
-			type = .OCT
+			commands[idx] = Cmd_Oct{}
 		} else if raw == "bksp" {
-			type = .BKSP
+			commands[idx] = Cmd_Bksp{}
 		} else if raw[0] == '*' {
-			type = .MULT
-			num = rune(raw[1])
+			commands[idx] = Cmd_Mult {
+				factor = int(raw[1] - '0'),
+			}
 		} else if raw[0] == '/' {
-			type = .DIV
-			num = rune(raw[1])
+			commands[idx] = Cmd_Div {
+				divisor = int(raw[1] - '0'),
+			}
 		} else if before, match, after := strings.partition(raw, "->"); match == "->" {
-			type = .REPLACE
-			num = rune(before[0])
-			num_target = rune(after[0])
+			commands[idx] = Cmd_Replace {
+				from = int(before[0] - '0'),
+				to   = int(after[0] - '0'),
+			}
 		} else {
-			type = .APPEND
-			num = rune(raw[0])
+			commands[idx] = Cmd_Append {
+				digit = int(raw[0] - '0'),
+			}
 		}
-
-		commands[idx] = Command{num, num_target, type}
 	}
 
 	return commands
