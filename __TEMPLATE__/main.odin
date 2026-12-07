@@ -11,12 +11,19 @@ main :: proc() {
 	}
 	defer delete(file_s)
 
-	result := some_proc(file_s)
+	result := part_one(file_s)
 
 	fmt.println(result)
 }
 
-some_proc :: proc(file_s: string) -> int {
+part_one :: proc(file_s: string) -> int {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	return 0
+}
+
+part_two :: proc(file_s: string) -> int {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
 
@@ -24,7 +31,13 @@ some_proc :: proc(file_s: string) -> int {
 }
 
 @(test)
-some_test :: proc(t: ^testing.T) {
-	result := some_proc("test")
+part_one_test :: proc(t: ^testing.T) {
+	result := part_one("test")
+	testing.expect_value(t, result, 0)
+}
+
+@(test)
+part_two_test :: proc(t: ^testing.T) {
+	result := part_two("test")
 	testing.expect_value(t, result, 0)
 }
