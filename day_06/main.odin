@@ -7,6 +7,8 @@ import "core:strconv"
 import "core:strings"
 import "core:testing"
 
+Vec2 :: [2]int
+
 main :: proc() {
 	file_s, err := utils.read_file("day_06/data/input.txt")
 	if err != nil {
@@ -15,14 +17,71 @@ main :: proc() {
 	defer delete(file_s)
 
 	result := find_middle(file_s)
-
 	fmt.println(result)
+
+	part_two := find_coords(file_s, {47, 30}, {29, 59}, {56, 35}, 2026)
+	fmt.println(part_two)
 }
 
 find_middle :: proc(file_s: string) -> int {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
 
+	light_map, side_len := build_grid(file_s)
+	mid := side_len / 2
+	return light_map[mid * side_len + mid]
+}
+
+find_coords :: proc(
+	file_s: string,
+	target_1, target_2, target_3: Vec2,
+	target_id: int,
+) -> Vec2 {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	light_map, side_len := build_grid(file_s)
+
+	local_1 := find_local_coord(light_map, side_len, 1)
+	local_2 := find_local_coord(light_map, side_len, 2)
+	local_3 := find_local_coord(light_map, side_len, 3)
+	local_target := find_local_coord(light_map, side_len, target_id)
+
+	for orient in 0 ..< 8 {
+		offset := target_1 - transform(local_1, orient)
+		if transform(local_2, orient) + offset == target_2 &&
+		   transform(local_3, orient) + offset == target_3 {
+			return transform(local_target, orient) + offset
+		}
+	}
+
+	return {-1, -1}
+}
+
+transform :: proc(p: Vec2, orient: int) -> Vec2 {
+	switch orient {
+	case 0: return {p.x, p.y}
+	case 1: return {-p.y, p.x}
+	case 2: return {-p.x, -p.y}
+	case 3: return {p.y, -p.x}
+	case 4: return {-p.x, p.y}
+	case 5: return {-p.y, -p.x}
+	case 6: return {p.x, -p.y}
+	case 7: return {p.y, p.x}
+	}
+	return p
+}
+
+find_local_coord :: proc(light_map: []int, side_len: int, id: int) -> Vec2 {
+	for val, idx in light_map {
+		if val == id {
+			return {idx % side_len, idx / side_len}
+		}
+	}
+	return {-1, -1}
+}
+
+build_grid :: proc(file_s: string) -> ([]int, int) {
 	adj_list := build_adj_list(file_s)
 
 	num_nodes := len(adj_list)
@@ -95,8 +154,7 @@ find_middle :: proc(file_s: string) -> int {
 		}
 	}
 
-	mid := side_len / 2
-	return light_map[mid * side_len + mid]
+	return light_map, side_len
 }
 
 build_adj_list :: proc(file_s: string) -> map[int]map[int]struct{} {
@@ -148,4 +206,18 @@ find_middle_example_test :: proc(t: ^testing.T) {
 		8-3
 		`)
 	testing.expect_value(t, result, 6)
+}
+
+@(test)
+find_coords_example_test :: proc(t: ^testing.T) {
+	result := find_coords(`
+		7-8
+		6-9,8
+		1-4,6
+		5-7,6,2
+		9-2,4
+		3-1
+		8-3
+		`, {11, 20}, {10, 22}, {12, 20}, 7)
+	testing.expect_value(t, result, Vec2{12, 22})
 }
