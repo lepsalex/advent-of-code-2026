@@ -8,6 +8,8 @@ import "core:strings"
 import "core:testing"
 
 Vec2 :: [2]int
+Int_Set :: map[int]struct{}
+Adj_List :: map[int]Int_Set
 
 main :: proc() {
 	file_s, err := utils.read_file("day_06/data/input.txt")
@@ -19,7 +21,11 @@ main :: proc() {
 	result := find_middle(file_s)
 	fmt.println(result)
 
-	part_two := find_coords(file_s, {47, 30}, {29, 59}, {56, 35}, 2026)
+	part_two, ok := find_coords(file_s, {47, 30}, {29, 59}, {56, 35}, 2026)
+	if !ok {
+		fmt.eprintln("Failed to orient grid")
+		return
+	}
 	fmt.println(part_two)
 }
 
@@ -36,49 +42,60 @@ find_coords :: proc(
 	file_s: string,
 	target_1, target_2, target_3: Vec2,
 	target_id: int,
-) -> Vec2 {
+) -> (
+	coord: Vec2,
+	ok: bool,
+) {
 	context.allocator = context.temp_allocator
 	defer free_all(context.temp_allocator)
 
 	light_map, side_len := build_grid(file_s)
 
-	local_1 := find_local_coord(light_map, side_len, 1)
-	local_2 := find_local_coord(light_map, side_len, 2)
-	local_3 := find_local_coord(light_map, side_len, 3)
-	local_target := find_local_coord(light_map, side_len, target_id)
+	local_1 := find_local_coord(light_map, side_len, 1) or_return
+	local_2 := find_local_coord(light_map, side_len, 2) or_return
+	local_3 := find_local_coord(light_map, side_len, 3) or_return
+	local_target := find_local_coord(light_map, side_len, target_id) or_return
 
 	for orient in 0 ..< 8 {
 		offset := target_1 - transform(local_1, orient)
 		if transform(local_2, orient) + offset == target_2 &&
 		   transform(local_3, orient) + offset == target_3 {
-			return transform(local_target, orient) + offset
+			return transform(local_target, orient) + offset, true
 		}
 	}
 
-	return {-1, -1}
+	return {}, false
 }
 
 transform :: proc(p: Vec2, orient: int) -> Vec2 {
 	switch orient {
-	case 0: return {p.x, p.y}
-	case 1: return {-p.y, p.x}
-	case 2: return {-p.x, -p.y}
-	case 3: return {p.y, -p.x}
-	case 4: return {-p.x, p.y}
-	case 5: return {-p.y, -p.x}
-	case 6: return {p.x, -p.y}
-	case 7: return {p.y, p.x}
+	case 0:
+		return {p.x, p.y}
+	case 1:
+		return {-p.y, p.x}
+	case 2:
+		return {-p.x, -p.y}
+	case 3:
+		return {p.y, -p.x}
+	case 4:
+		return {-p.x, p.y}
+	case 5:
+		return {-p.y, -p.x}
+	case 6:
+		return {p.x, -p.y}
+	case 7:
+		return {p.y, p.x}
 	}
 	return p
 }
 
-find_local_coord :: proc(light_map: []int, side_len: int, id: int) -> Vec2 {
+find_local_coord :: proc(light_map: []int, side_len: int, id: int) -> (Vec2, bool) {
 	for val, idx in light_map {
 		if val == id {
-			return {idx % side_len, idx / side_len}
+			return {idx % side_len, idx / side_len}, true
 		}
 	}
-	return {-1, -1}
+	return {}, false
 }
 
 build_grid :: proc(file_s: string) -> ([]int, int) {
@@ -96,7 +113,7 @@ build_grid :: proc(file_s: string) -> ([]int, int) {
 	}
 
 	light_map := make([]int, side_len * side_len)
-	placed := make(map[int]struct{})
+	placed := make(Int_Set)
 
 	// Place (0, 0) and its two adjacent nodes at (1, 0) and (0, 1)
 	light_map[0] = corner
@@ -157,8 +174,8 @@ build_grid :: proc(file_s: string) -> ([]int, int) {
 	return light_map, side_len
 }
 
-build_adj_list :: proc(file_s: string) -> map[int]map[int]struct{} {
-	adj_list := make(map[int]map[int]struct{})
+build_adj_list :: proc(file_s: string) -> Adj_List {
+	adj_list := make(Adj_List)
 
 	it := file_s
 	for line in strings.split_lines_iterator(&it) {
@@ -167,18 +184,15 @@ build_adj_list :: proc(file_s: string) -> map[int]map[int]struct{} {
 			continue
 		}
 
-		split_line, err := strings.split(line_trimmed, "-")
-		if err != nil {
-			fmt.println("Error: ", err)
-		}
+		node_s, _, edges_s := strings.partition(line_trimmed, "-")
 
-		node, ok := strconv.parse_int(split_line[0])
+		node, ok := strconv.parse_int(node_s, 10)
 		if !ok {
-			fmt.println("Unable to parse node string: ", split_line[0])
+			fmt.println("Unable to parse node string: ", node_s)
 		}
 
-		for edge in strings.split_iterator(&split_line[1], ",") {
-			edge_node, edge_ok := strconv.parse_int(edge)
+		for edge in strings.split_iterator(&edges_s, ",") {
+			edge_node, edge_ok := strconv.parse_int(edge, 10)
 			if !edge_ok {
 				fmt.println("Unable to parse edge string: ", edge)
 			}
@@ -210,7 +224,8 @@ find_middle_example_test :: proc(t: ^testing.T) {
 
 @(test)
 find_coords_example_test :: proc(t: ^testing.T) {
-	result := find_coords(`
+	result, ok := find_coords(
+		`
 		7-8
 		6-9,8
 		1-4,6
@@ -218,6 +233,12 @@ find_coords_example_test :: proc(t: ^testing.T) {
 		9-2,4
 		3-1
 		8-3
-		`, {11, 20}, {10, 22}, {12, 20}, 7)
+		`,
+		{11, 20},
+		{10, 22},
+		{12, 20},
+		7,
+	)
+	testing.expect(t, ok)
 	testing.expect_value(t, result, Vec2{12, 22})
 }
