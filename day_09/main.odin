@@ -75,8 +75,10 @@ main :: proc() {
 	defer delete(file_s)
 
 	result := part_one(file_s)
-
 	fmt.println(result)
+
+	part_two_result := part_two(file_s)
+	fmt.println(part_two_result)
 }
 
 part_one :: proc(file_s: string) -> int {
@@ -84,39 +86,76 @@ part_one :: proc(file_s: string) -> int {
 	defer free_all(context.temp_allocator)
 
 	grid, width, height := parse_grid(file_s)
+	deduce(grid, width, height, 0, false)
+	return score_grid(grid, width, height)
+}
 
-	// repeatedly deduce unknown tiles until a full pass makes no progress
+part_two :: proc(file_s: string) -> int {
+	context.allocator = context.temp_allocator
+	defer free_all(context.temp_allocator)
+
+	grid, width, height := parse_grid(file_s)
+	total_traces := 0
+	for tile in grid {
+		if tile != .Wall {
+			total_traces += 1
+		}
+	}
+
+	if solve_part_two(grid, width, height, total_traces) {
+		return score_grid(grid, width, height)
+	}
+	return 0
+}
+
+// Compute the must-connect and cannot-connect direction sets for cell (x, y)
+cell_constraints :: proc(grid: []Tile, width, height, x, y: int) -> (must: Dir_Set, cant: Dir_Set) {
+	for dir in Dir {
+		nx := x + DIR_OFFSET[dir].x
+		ny := y + DIR_OFFSET[dir].y
+
+		if nx < 0 || nx >= width || ny < 0 || ny >= height {
+			cant += {dir}
+			continue
+		}
+
+		neighbor := grid[ny * width + nx]
+		if neighbor == .Wall {
+			cant += {dir}
+		} else if neighbor != .Unknown {
+			if OPPOSITE[dir] in TILE_DIRS[neighbor] {
+				must += {dir}
+			} else {
+				cant += {dir}
+			}
+		}
+	}
+	return must, cant
+}
+
+// Repeatedly deduce forced tiles; returns false if a contradiction or premature loop is found.
+deduce :: proc(grid: []Tile, width, height, total_traces: int, check_loops: bool) -> bool {
+	n := width * height
+	comp_id: []int
+	comp_size: [dynamic]int
+	if check_loops {
+		comp_id = make([]int, n)
+	}
+
 	for progress := true; progress; {
 		progress = false
 
+		// 1. Local must/cant deduction pass
 		for y in 0 ..< height {
 			for x in 0 ..< width {
 				if grid[y * width + x] != .Unknown {
 					continue
 				}
 
-				must: Dir_Set
-				cant: Dir_Set
+				must, cant := cell_constraints(grid, width, height, x, y)
 
-				for dir in Dir {
-					nx := x + DIR_OFFSET[dir].x
-					ny := y + DIR_OFFSET[dir].y
-
-					if nx < 0 || nx >= width || ny < 0 || ny >= height {
-						cant += {dir}
-						continue
-					}
-
-					neighbor := grid[ny * width + nx]
-					if neighbor == .Wall {
-						cant += {dir}
-					} else if neighbor != .Unknown {
-						if OPPOSITE[dir] in TILE_DIRS[neighbor] {
-							must += {dir}
-						} else {
-							cant += {dir}
-						}
-					}
+				if card(must) > 2 || card(cant) > 2 || (must & cant) != {} {
+					return false
 				}
 
 				deduced: Dir_Set
@@ -132,8 +171,213 @@ part_one :: proc(file_s: string) -> int {
 				}
 			}
 		}
+
+		if !check_loops {
+			continue
+		}
+
+		// 2. Check for premature closed loops and forbid edges that would close one
+		for i in 0 ..< n {
+			comp_id[i] = -1
+		}
+		clear(&comp_size)
+
+		// Label every connected component of known trace tiles
+		queue: [dynamic]int
+		for start in 0 ..< n {
+			if grid[start] == .Unknown || grid[start] == .Wall || comp_id[start] != -1 {
+				continue
+			}
+
+			cid := len(comp_size)
+			clear(&queue)
+			append(&queue, start)
+			comp_id[start] = cid
+			size := 0
+			has_open_end := false
+
+			for head := 0; head < len(queue); head += 1 {
+				curr := queue[head]
+				size += 1
+				cx := curr % width
+				cy := curr / width
+				dirs := TILE_DIRS[grid[curr]]
+
+				for dir in Dir {
+					if dir not_in dirs {
+						continue
+					}
+					nx := cx + DIR_OFFSET[dir].x
+					ny := cy + DIR_OFFSET[dir].y
+					if nx < 0 || nx >= width || ny < 0 || ny >= height {
+						return false
+					}
+					nidx := ny * width + nx
+					ntile := grid[nidx]
+					if ntile == .Wall {
+						return false
+					}
+					if ntile == .Unknown {
+						has_open_end = true
+						continue
+					}
+					if OPPOSITE[dir] not_in TILE_DIRS[ntile] {
+						return false
+					}
+					if comp_id[nidx] == -1 {
+						comp_id[nidx] = cid
+						append(&queue, nidx)
+					}
+				}
+			}
+
+			// A closed loop with fewer than all trace tiles is illegal
+			if !has_open_end && size < total_traces {
+				return false
+			}
+			append(&comp_size, size)
+		}
+
+		// If two adjacent unknown cells both have a `must` stub from the same chain,
+		// connecting them would close a premature loop -> forbid the edge between them.
+		for y in 0 ..< height {
+			for x in 0 ..< width {
+				idx := y * width + x
+				if grid[idx] != .Unknown {
+					continue
+				}
+
+				must, cant := cell_constraints(grid, width, height, x, y)
+				if card(must) != 1 {
+					continue
+				}
+
+				// Find the component ID attached to this cell's single `must` stub
+				my_comp := -1
+				for dir in Dir {
+					if dir in must {
+						nx := x + DIR_OFFSET[dir].x
+						ny := y + DIR_OFFSET[dir].y
+						my_comp = comp_id[ny * width + nx]
+						break
+					}
+				}
+				if my_comp == -1 || comp_size[my_comp] + 2 >= total_traces {
+					continue
+				}
+
+				// Check adjacent unknown neighbors for a `must` stub from the same component
+				for dir in Dir {
+					if dir in must || dir in cant {
+						continue
+					}
+					nx := x + DIR_OFFSET[dir].x
+					ny := y + DIR_OFFSET[dir].y
+					if nx < 0 || nx >= width || ny < 0 || ny >= height {
+						continue
+					}
+					if grid[ny * width + nx] != .Unknown {
+						continue
+					}
+
+					nmust, _ := cell_constraints(grid, width, height, nx, ny)
+					for ndir in Dir {
+						if ndir in nmust {
+							nnx := nx + DIR_OFFSET[ndir].x
+							nny := ny + DIR_OFFSET[ndir].y
+							if comp_id[nny * width + nnx] == my_comp {
+								cant += {dir}
+								break
+							}
+						}
+					}
+				}
+
+				if card(cant) > 2 || (must & cant) != {} {
+					return false
+				}
+				if card(cant) == 2 {
+					grid[idx] = dirs_to_tile(ALL_DIRS - cant)
+					progress = true
+				}
+			}
+		}
 	}
 
+	return true
+}
+
+// Backtracking solver with constraint propagation (MRV: branch on most-constrained unknown tile)
+solve_part_two :: proc(grid: []Tile, width, height, total_traces: int) -> bool {
+	if !deduce(grid, width, height, total_traces, true) {
+		return false
+	}
+
+	// Pick the unknown cell with the fewest legal tile candidates
+	best_idx := -1
+	best_count := 7
+	best_must: Dir_Set
+	best_cant: Dir_Set
+
+	for y in 0 ..< height {
+		for x in 0 ..< width {
+			idx := y * width + x
+			if grid[idx] != .Unknown {
+				continue
+			}
+
+			must, cant := cell_constraints(grid, width, height, x, y)
+			count := 0
+			for tile in Tile.Vertical ..= Tile.J {
+				dirs := TILE_DIRS[tile]
+				if (must <= dirs) && (cant & dirs == {}) {
+					count += 1
+				}
+			}
+			if count == 0 {
+				return false
+			}
+			if count < best_count {
+				best_count = count
+				best_idx = idx
+				best_must = must
+				best_cant = cant
+				if best_count == 2 {
+					break
+				}
+			}
+		}
+		if best_count == 2 {
+			break
+		}
+	}
+
+	// No unknown tiles left and deduce verified no premature loops -> solved!
+	if best_idx == -1 {
+		return true
+	}
+
+	backup := make([]Tile, len(grid))
+	copy(backup, grid)
+
+	for tile in Tile.Vertical ..= Tile.J {
+		dirs := TILE_DIRS[tile]
+		if !((best_must <= dirs) && (best_cant & dirs == {})) {
+			continue
+		}
+
+		copy(grid, backup)
+		grid[best_idx] = tile
+		if solve_part_two(grid, width, height, total_traces) {
+			return true
+		}
+	}
+
+	copy(grid, backup)
+	return false
+}
+
+score_grid :: proc(grid: []Tile, width, height: int) -> int {
 	total := 0
 	for y in 0 ..< height {
 		for x in 0 ..< width {
@@ -145,7 +389,6 @@ part_one :: proc(file_s: string) -> int {
 			total += TILE_TIME[tile] * pos_factor
 		}
 	}
-
 	return total
 }
 
@@ -213,13 +456,6 @@ dirs_to_tile :: proc(dirs: Dir_Set) -> Tile {
 	return .Unknown
 }
 
-part_two :: proc(file_s: string) -> int {
-	context.allocator = context.temp_allocator
-	defer free_all(context.temp_allocator)
-
-	return 0
-}
-
 @(test)
 part_one_tiny_test :: proc(t: ^testing.T) {
 	result := part_one(`
@@ -261,7 +497,31 @@ part_one_large_test :: proc(t: ^testing.T) {
 }
 
 @(test)
-part_two_test :: proc(t: ^testing.T) {
-	result := part_two("test")
-	testing.expect_value(t, result, 0)
+part_two_small_test :: proc(t: ^testing.T) {
+	result := part_two(`
+		...#..
+		......
+		F...F.
+		L..7..
+		......
+		...#..
+	`)
+	testing.expect_value(t, result, 662985)
+}
+
+@(test)
+part_two_large_test :: proc(t: ^testing.T) {
+	result := part_two(`
+		..........
+		.|.F..|...
+		..|....-..
+		...L.F-..J
+		L...#...-.
+		.....-...|
+		..7#L..|..
+		|.........
+		..||..-.-.
+		..........
+	`)
+	testing.expect_value(t, result, 2663193)
 }
